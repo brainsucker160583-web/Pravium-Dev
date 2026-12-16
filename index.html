@@ -253,30 +253,47 @@ function gameOverJingle(){
  }
  tone(146.83,.62,'sawtooth',.037,at-.12);
 }
+// Shadow barks clearly on summon, independent of the music toggle.
 function barkSound(){
- if(!audio.ctx||!audio.sfxOn)return;
- const ac=audio.ctx,out=audio.sfxGain||ac.destination;
- // Two short, rich bark pulses: pitch glide plus raspy filtered noise.
- for(const [offset,volume] of [[0,.23],[.17,.16]]){
-  const at=ac.currentTime+offset,duration=.145;
-  const osc=ac.createOscillator(),body=ac.createGain();
-  osc.type="sawtooth";osc.frequency.setValueAtTime(255,at);
-  osc.frequency.exponentialRampToValueAtTime(105,at+.10);
-  body.gain.setValueAtTime(.0001,at);
-  body.gain.exponentialRampToValueAtTime(volume,at+.008);
-  body.gain.exponentialRampToValueAtTime(.0001,at+duration);
-  const low=ac.createBiquadFilter();low.type="lowpass";low.frequency.value=820;
-  osc.connect(low).connect(body).connect(out);
-  osc.start(at);osc.stop(at+duration+.01);
-  const n=Math.floor(ac.sampleRate*duration),buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);
-  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,1.8);
-  const noise=ac.createBufferSource(),filter=ac.createBiquadFilter(),env=ac.createGain();
-  noise.buffer=buf;filter.type="bandpass";filter.frequency.value=680;filter.Q.value=.75;
-  env.gain.setValueAtTime(.0001,at);env.gain.linearRampToValueAtTime(volume*.52,at+.009);
-  env.gain.exponentialRampToValueAtTime(.0001,at+duration);
-  noise.connect(filter).connect(env).connect(out);
-  noise.start(at);noise.stop(at+duration+.01);
- }
+ if(!audio.sfxOn)return;
+ A();
+ const ac=audio.ctx;if(!ac)return;
+ const play=()=>{
+  const out=audio.sfxGain||ac.destination;
+  // Separate bark bus adds presence but is peak-limited to avoid clipping.
+  const bus=ac.createGain(),compressor=ac.createDynamicsCompressor();
+  compressor.threshold.value=-16;compressor.knee.value=8;
+  compressor.ratio.value=8;compressor.attack.value=.002;compressor.release.value=.09;
+  bus.gain.value=.85;bus.connect(compressor).connect(out);
+  const base=ac.currentTime+.035;
+  for(const [offset,strength] of [[0,1],[.24,.82]]){
+   const start=base+offset, dur=.185;
+   const body=ac.createOscillator(),bodyGain=ac.createGain(),shape=ac.createBiquadFilter();
+   body.type='sawtooth';
+   body.frequency.setValueAtTime(310,start);
+   body.frequency.exponentialRampToValueAtTime(115,start+.13);
+   shape.type='lowpass';shape.frequency.value=1400;
+   bodyGain.gain.setValueAtTime(.0001,start);
+   bodyGain.gain.linearRampToValueAtTime(.46*strength,start+.012);
+   bodyGain.gain.exponentialRampToValueAtTime(.0001,start+dur);
+   body.connect(shape).connect(bodyGain).connect(bus);
+   body.start(start);body.stop(start+dur+.01);
+   const length=Math.floor(ac.sampleRate*dur),buffer=ac.createBuffer(1,length,ac.sampleRate),data=buffer.getChannelData(0);
+   let state=0;for(let i=0;i<length;i++){
+    state=state*.48+(Math.random()*2-1)*.52;
+    const sec=i/ac.sampleRate;
+    data[i]=state*Math.min(1,sec/.004)*Math.exp(-sec*20);
+   }
+   const noise=ac.createBufferSource(),bp=ac.createBiquadFilter(),gain=ac.createGain();
+   noise.buffer=buffer;bp.type='bandpass';bp.frequency.value=1250;bp.Q.value=.6;
+   gain.gain.setValueAtTime(.0001,start);
+   gain.gain.linearRampToValueAtTime(.78*strength,start+.008);
+   gain.gain.exponentialRampToValueAtTime(.0001,start+dur);
+   noise.connect(bp).connect(gain).connect(bus);
+   noise.start(start);noise.stop(start+dur+.01);
+  }
+ };
+ if(ac.state==='running')play();else ac.resume().then(play).catch(()=>{});
 }
 function sfx(kind){if(kind==="bark"){barkSound();return}if(!audio.ctx||!audio.sfxOn)return;const now=audio.ctx.currentTime;if(kind==='retroshot'){const ac=audio.ctx,dur=.23,n=Math.floor(ac.sampleRate*dur),buf=ac.createBuffer(1,n,ac.sampleRate),data=buf.getChannelData(0);for(let i=0;i<n;i++){const fade=Math.pow(1-i/n,1.15);data[i]=(Math.random()*2-1)*fade}const src=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();src.buffer=buf;filter.type='highpass';filter.Q.value=.75;filter.frequency.setValueAtTime(3400,now);filter.frequency.exponentialRampToValueAtTime(900,now+dur);gain.gain.setValueAtTime(.0001,now);gain.gain.linearRampToValueAtTime(.235,now+.008);gain.gain.exponentialRampToValueAtTime(.001,now+dur);src.connect(filter).connect(gain).connect(audio.sfxGain||audio.master||ac.destination);src.start(now);src.stop(now+dur);tone(260,.08,'sawtooth',.042,now);tone(155,.13,'square',.025,now+.06)}if(kind==='jump'){const ac=audio.ctx,o=ac.createOscillator(),v=ac.createGain();o.type='square';o.frequency.setValueAtTime(290,now);o.frequency.exponentialRampToValueAtTime(790,now+.39);v.gain.setValueAtTime(.001,now);v.gain.linearRampToValueAtTime(.054,now+.018);v.gain.setValueAtTime(.054,now+.20);v.gain.exponentialRampToValueAtTime(.001,now+.43);o.connect(v).connect(audio.sfxGain||audio.master||ac.destination);o.start(now);o.stop(now+.45)}if(kind==='coin'){tone(784,.09,'square',.11);tone(1175,.22,'square',.10,now+.085)}if(kind==='stomp'){tone(180,.11,'sawtooth',.08);tone(125,.16,'triangle',.09,now+.07)}if(kind==='hurt'){tone(660,.095,'sawtooth',.28,now);tone(185,.22,'square',.25,now+.09);tone(88,.36,'sawtooth',.22,now+.19);tone(910,.075,'square',.15,now+.12)}if(kind==='portal'){for(let i=0;i<6;i++)tone([293.66,349.23,440,587.33,698.46,880][i],.33,'triangle',.12,now+i*.16)}if(kind==='checkpoint'){tone(523,.13,'triangle',.07);tone(784,.22,'triangle',.09,now+.12)}}
 $('audioToggle').onclick=()=>{audio.on=!audio.on;$('audioToggle').textContent=audio.on?'♫ MUSIK AN':'♫ MUSIK AUS';$('audioToggle').setAttribute('aria-label',audio.on?'Musik ausschalten':'Musik einschalten');if(audio.musicGain)audio.musicGain.gain.setTargetAtTime(audio.on?1.352:0,audio.ctx.currentTime,.02);if(audio.on){unlockMobileAudio();audio.next=0}};
@@ -519,7 +536,7 @@ function finishHit(){
 function step(dt){if(scene==='interlude'){transitionFrames-=dt;if(transitionFrames<=0){const next=level+1;restart(next,true);scene='play';toast=next===2?'LEVEL 1-2 · UNTERGRUND':'LEVEL 1-3 · UNTERWASSER';toastTime=180}return}if(scene!=='play')return;if(freezeFrames>0){freezeFrames-=dt;if(freezeFrames<=0)finishHit();return;}t+=dt;inv=Math.max(0,inv-dt);toastTime=Math.max(0,toastTime-dt);
 fluff.cooldown=Math.max(0,fluff.cooldown-dt);
 const summon=keys.fluff||pad.fluff;
-if(summon&&!wasFluff&&fluff.cooldown===0){fluff.active=FLUFF_DURATION;fluff.cooldown=FLUFF_COOLDOWN;fluff.x=player.x-35;fluff.y=player.y+player.h-24;fluff.face=player.face;toast="SHADOWS FLUFF POWER! ♥ (Idee: Atlazio)";toastTime=135;sfx("bark")}
+if(summon&&!wasFluff&&fluff.cooldown===0){fluff.active=FLUFF_DURATION;fluff.cooldown=FLUFF_COOLDOWN;fluff.x=player.x-35;fluff.y=player.y+player.h-24;fluff.face=player.face;toast="SHADOWS FLUFF POWER! ♥ (Idee: Atlazio)";toastTime=135;unlockMobileAudio();sfx("bark")}
 wasFluff=summon;
 const p=player;shotCooldown=Math.max(0,shotCooldown-dt);if((keys.fire||pad.fire)&&!wasFire&&p.powered&&shotCooldown===0){shots.push({x:p.x+(p.face>0?25:-7),y:p.y+19,vx:p.face*10,life:75});shotCooldown=12;sfx('retroshot')}wasFire=keys.fire||pad.fire;let ax=((keys.right||pad.right)?1:0)-((keys.left||pad.left)?1:0);const wantsCrouch=level!==3&&(keys.down||pad.down);if(level===3&&(keys.down||pad.down))p.vy=Math.min(3,p.vy+.32*dt);if(wantsCrouch&&p.h>25){p.y+=p.h-25;p.h=25}if(!wantsCrouch&&p.h<44&&!solid.some(b=>hit({x:p.x,y:p.y-19,w:p.w,h:44},b))){p.y-=19;p.h=44}p.crouching=p.h<44;p.vx+=ax*.72*dt;if(!ax)p.vx*=Math.pow(.76,dt);p.vx=Math.max(level===3?-3:p.crouching?-2.3:-5,Math.min(level===3?3:p.crouching?2.3:5,p.vx));if(ax)p.face=ax;
 if((keys.jump||pad.jump)&&!wasJump)p.jumpBuffer=9;wasJump=keys.jump||pad.jump;p.jumpBuffer=Math.max(0,p.jumpBuffer-dt);p.coyote=Math.max(0,p.coyote-dt);
@@ -756,7 +773,7 @@ function drawFluff(){
  pix(-32,-37+wag,12,17,"#313944");pix(-37,-42+wag,14,9,"#59636e");
  pix(-29,-25+wag,15,12,"#3d4753");pix(-27,-29+wag,11,7,"#d4d7d2");
  // Broad dark body, silvery saddle and white underside.
- pix(-17,-31,39,23,"#252d38");pix(-14,-35,31,9,"#515d68");
+ pix(-17,-31,39,23,"#252d38");pix(-14,-35,31,9,"#343b46");
  pix(-9,-17,30,8,"#9ba6a8");pix(-12,-13,15,8,"#d4d9d3");
  // Four readable legs with dark feet, slightly offset to suggest running.
  const run=Math.round(Math.sin(fluff.phase)*3);
@@ -764,11 +781,11 @@ function drawFluff(){
  pix(3+run,-14,10,15,"#929da5");pix(2+run,-4,13,6,"#232b33");
  // Large muzzle, white cheek, triangular upright husky ears.
  pix(7,-41,32,28,"#343c47");
- pix(11,-54,11,21,"#29313a");pix(14,-49,5,12,"#a4a8ad");
- pix(29,-55,11,23,"#29313a");pix(32,-49,5,12,"#a4a8ad");
+ pix(8,-49,16,12,"#222831");pix(5,-44,12,8,"#3d434a");
+ pix(29,-52,18,11,"#222831");pix(40,-46,10,9,"#393e46");
  pix(11,-37,9,16,"#d8dcdb");pix(20,-32,19,15,"#e7e5df");
  pix(34,-28,13,8,"#e5e5dd");pix(40,-29,6,5,"#20252f");
- pix(29,-38,5,5,"#f5e5b3");pix(31,-37,3,3,"#1b2431");
+ pix(13,-39,8,5,"#c4a386");pix(28,-41,8,5,"#c4a386");pix(29,-35,5,5,"#ecd5a0");pix(31,-34,3,3,"#1b2431");
  pix(32,-19,7,8,"#f17f96");
  // Distinct white collar/chest blaze reminiscent of husky markings.
  pix(9,-26,8,13,"#d0d5d4");
