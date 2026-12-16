@@ -256,6 +256,46 @@ function gameOverJingle(){
 // Shadow barks clearly on summon, independent of the music toggle.
 // A double "WAU! WAU!" for Shadow, with a doglike throat, breath and vowel change.
 // Fully synthesized, so it works offline and does not rely on any sound files.
+// Reuse exactly the same Shadow growl when his cuddles defeat an enemy.
+function shadowCuddleGrowl(){
+ if(!audio.ctx||!audio.sfxOn)return;
+ const ac=audio.ctx;
+ // Avoid overlapping loud growls when several enemies are defeated together.
+ if(ac.currentTime-(fluff.lastGrowl||-10)<.72)return;
+ fluff.lastGrowl=ac.currentTime;
+ const bus=ac.createGain(),limiter=ac.createDynamicsCompressor();
+ limiter.threshold.value=-17;limiter.ratio.value=12;limiter.attack.value=.001;limiter.release.value=.13;
+ bus.gain.value=.78;bus.connect(limiter).connect(audio.sfxGain||ac.destination);
+ const now=ac.currentTime+.012;
+  const growlDuration=.67;
+  const growlOsc=ac.createOscillator(),growlGain=ac.createGain(),growlLP=ac.createBiquadFilter();
+  growlOsc.type='sawtooth';
+  growlOsc.frequency.setValueAtTime(91,now);
+  growlOsc.frequency.linearRampToValueAtTime(78,now+growlDuration);
+  growlLP.type='lowpass';growlLP.frequency.value=680;
+  growlGain.gain.setValueAtTime(.0001,now);
+  growlGain.gain.linearRampToValueAtTime(.42,now+.055);
+  for(let i=1;i<=16;i++)growlGain.gain.setValueAtTime(.32+.09*Math.sin(i*2.7),now+.055+i*.032);
+  growlGain.gain.exponentialRampToValueAtTime(.0001,now+growlDuration);
+  growlOsc.connect(growlLP).connect(growlGain).connect(bus);
+  growlOsc.start(now);growlOsc.stop(now+growlDuration+.01);
+  const growlSamples=Math.floor(ac.sampleRate*growlDuration);
+  const growlBuffer=ac.createBuffer(1,growlSamples,ac.sampleRate),growlData=growlBuffer.getChannelData(0);
+  let rough=0;
+  for(let i=0;i<growlSamples;i++){
+   const tt=i/ac.sampleRate;
+   rough=.82*rough+.18*(Math.random()*2-1);
+   const env=Math.min(1,tt/.06)*Math.min(1,(growlDuration-tt)/.11);
+   const wobble=.55+.45*Math.sin(tt*2*Math.PI*24);
+   growlData[i]=rough*env*wobble;
+  }
+  const growlNoise=ac.createBufferSource(),growlBP=ac.createBiquadFilter(),growlNoiseGain=ac.createGain();
+  growlNoise.buffer=growlBuffer;growlBP.type='bandpass';growlBP.frequency.value=370;growlBP.Q.value=.7;
+  growlNoiseGain.gain.value=.5;
+  growlNoise.connect(growlBP).connect(growlNoiseGain).connect(bus);
+  growlNoise.start(now);growlNoise.stop(now+growlDuration+.01);
+
+}
 function barkSound(){
  if(!audio.sfxOn)return;
  A();
@@ -616,7 +656,7 @@ if(fluff.active>0){
   target.alive=false;
   puff(target.x+16,target.y+12,"#ffa8d5",14);
   particles.push({x:target.x+18,y:target.y-4,vx:0,vy:-1.6,life:55,color:"#ff8fb7"});
-  sfx("coin");
+  shadowCuddleGrowl();
  }
 }
 for(const item of powerups){if(!item.taken&&hit(p,{x:item.x-12,y:item.y-14,w:24,h:28})){item.taken=true;p.powered=true;toast="RETROBÄLLE FREIGESCHALTET! F / J / FEUER";toastTime=165;sfx("checkpoint");updateHud()}}
