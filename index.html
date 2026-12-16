@@ -254,43 +254,67 @@ function gameOverJingle(){
  tone(146.83,.62,'sawtooth',.037,at-.12);
 }
 // Shadow barks clearly on summon, independent of the music toggle.
+// A double "WAU! WAU!" for Shadow, with a doglike throat, breath and vowel change.
+// Fully synthesized, so it works offline and does not rely on any sound files.
 function barkSound(){
  if(!audio.sfxOn)return;
  A();
  const ac=audio.ctx;if(!ac)return;
  const play=()=>{
-  const out=audio.sfxGain||ac.destination;
-  // Separate bark bus adds presence but is peak-limited to avoid clipping.
-  const bus=ac.createGain(),compressor=ac.createDynamicsCompressor();
-  compressor.threshold.value=-16;compressor.knee.value=8;
-  compressor.ratio.value=8;compressor.attack.value=.002;compressor.release.value=.09;
-  bus.gain.value=.85;bus.connect(compressor).connect(out);
+  const output=audio.sfxGain||ac.destination;
+  // Limit peaks: stronger perceived impact without a damaging volume spike.
+  const limiter=ac.createDynamicsCompressor(),bus=ac.createGain();
+  limiter.threshold.value=-17;limiter.knee.value=6;limiter.ratio.value=12;
+  limiter.attack.value=.001;limiter.release.value=.13;
+  bus.gain.value=.78;bus.connect(limiter).connect(output);
   const base=ac.currentTime+.035;
-  for(const [offset,strength] of [[0,1],[.24,.82]]){
-   const start=base+offset, dur=.185;
-   const body=ac.createOscillator(),bodyGain=ac.createGain(),shape=ac.createBiquadFilter();
-   body.type='sawtooth';
-   body.frequency.setValueAtTime(310,start);
-   body.frequency.exponentialRampToValueAtTime(115,start+.13);
-   shape.type='lowpass';shape.frequency.value=1400;
-   bodyGain.gain.setValueAtTime(.0001,start);
-   bodyGain.gain.linearRampToValueAtTime(.46*strength,start+.012);
-   bodyGain.gain.exponentialRampToValueAtTime(.0001,start+dur);
-   body.connect(shape).connect(bodyGain).connect(bus);
-   body.start(start);body.stop(start+dur+.01);
-   const length=Math.floor(ac.sampleRate*dur),buffer=ac.createBuffer(1,length,ac.sampleRate),data=buffer.getChannelData(0);
-   let state=0;for(let i=0;i<length;i++){
-    state=state*.48+(Math.random()*2-1)*.52;
-    const sec=i/ac.sampleRate;
-    data[i]=state*Math.min(1,sec/.004)*Math.exp(-sec*20);
+  for(const [offset,strength,basePitch] of [[0,1,147],[.38,1.08,131]]){
+   const start=base+offset,length=.315;
+   // Pitch jumps into the 'WA' attack, falls into the 'OU' vowel.
+   const throat=ac.createOscillator(),throatGain=ac.createGain();
+   throat.type='sawtooth';
+   throat.frequency.setValueAtTime(basePitch*1.35,start);
+   throat.frequency.exponentialRampToValueAtTime(basePitch*1.7,start+.035);
+   throat.frequency.exponentialRampToValueAtTime(basePitch*.77,start+.24);
+   throatGain.gain.setValueAtTime(.0001,start);
+   throatGain.gain.linearRampToValueAtTime(.53*strength,start+.014);
+   throatGain.gain.setValueAtTime(.42*strength,start+.065);
+   throatGain.gain.exponentialRampToValueAtTime(.0001,start+length);
+   // Three moving mouth resonances shift a short growl into recognisable 'wau'.
+   const throatBus=ac.createGain();throat.connect(throatBus);
+   for(const [f0,f1,q,mix] of [[680,460,2.4,.74],[1280,900,3,.43],[2550,1550,3.8,.18]]){
+    const formant=ac.createBiquadFilter(),v=ac.createGain();
+    formant.type='bandpass';formant.Q.value=q;
+    formant.frequency.setValueAtTime(f0,start);
+    formant.frequency.exponentialRampToValueAtTime(f1,start+.18);
+    v.gain.value=mix;
+    throatBus.connect(formant).connect(v).connect(throatGain);
    }
-   const noise=ac.createBufferSource(),bp=ac.createBiquadFilter(),gain=ac.createGain();
-   noise.buffer=buffer;bp.type='bandpass';bp.frequency.value=1250;bp.Q.value=.6;
-   gain.gain.setValueAtTime(.0001,start);
-   gain.gain.linearRampToValueAtTime(.78*strength,start+.008);
-   gain.gain.exponentialRampToValueAtTime(.0001,start+dur);
-   noise.connect(bp).connect(gain).connect(bus);
-   noise.start(start);noise.stop(start+dur+.01);
+   throatGain.connect(bus);throat.start(start);throat.stop(start+length+.01);
+   // Breath / bark crackle, strongest at the attack, with quick decay.
+   const n=Math.floor(ac.sampleRate*length),buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);
+   let smooth=0;for(let i=0;i<n;i++){
+    const sec=i/ac.sampleRate;
+    smooth=.62*smooth+.38*(Math.random()*2-1);
+    const bite=Math.exp(-sec*22),ruff=.28+.72*Math.pow(Math.sin(sec*2*Math.PI*39),2);
+    d[i]=smooth*(bite*.80+Math.exp(-sec*8)*.26)*ruff;
+   }
+   const noise=ac.createBufferSource(),bp=ac.createBiquadFilter(),noiseGain=ac.createGain();
+   noise.buffer=buf;bp.type='bandpass';bp.frequency.value=1100;bp.Q.value=.85;
+   noiseGain.gain.setValueAtTime(.0001,start);
+   noiseGain.gain.linearRampToValueAtTime(.65*strength,start+.008);
+   noiseGain.gain.exponentialRampToValueAtTime(.0001,start+length);
+   noise.connect(bp).connect(noiseGain).connect(bus);
+   noise.start(start);noise.stop(start+length+.01);
+   // Low chest punch at the start; this keeps Shadow sounding like a big dog.
+   const chest=ac.createOscillator(),chestGain=ac.createGain();
+   chest.type='triangle';chest.frequency.setValueAtTime(115,start);
+   chest.frequency.exponentialRampToValueAtTime(68,start+.12);
+   chestGain.gain.setValueAtTime(.0001,start);
+   chestGain.gain.linearRampToValueAtTime(.29*strength,start+.012);
+   chestGain.gain.exponentialRampToValueAtTime(.0001,start+.16);
+   chest.connect(chestGain).connect(bus);
+   chest.start(start);chest.stop(start+.17);
   }
  };
  if(ac.state==='running')play();else ac.resume().then(play).catch(()=>{});
