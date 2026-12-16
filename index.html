@@ -12,7 +12,7 @@ const keys={left:false,right:false,jump:false,fire:false,down:false,fluff:false}
 let player,camera=0,score=0,total=0,lives=3,checkpoint=100,scene='menu',last=0,t=0,toast='',toastTime=0,inv=0,wasJump=false,wasFire=false,shotCooldown=0,freezeFrames=0,deathPending=false,powerHit=false,portal=4150,level=1,transitionFrames=0;
 const $=id=>document.getElementById(id);
 // Atlazios Fluff Power: friendly summon, cuddles and licks enemies away.
-const fluff={active:0,cooldown:0,x:0,y:0,face:1,phase:0},FLUFF_DURATION=1200,FLUFF_COOLDOWN=1800;
+const fluff={active:0,cooldown:0,x:0,y:0,face:1,phase:0,growlTimer:0},FLUFF_DURATION=1200,FLUFF_COOLDOWN=1800;
 let wasFluff=false;
 const audio={ctx:null,on:true,sfxOn:true,next:0,step:0,timer:null,master:null,musicGain:null,sfxGain:null};
 const A=()=>{if(!audio.ctx){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;audio.ctx=new C()}catch(e){return}}if(!audio.master){audio.master=audio.ctx.createGain();audio.master.connect(audio.ctx.destination)}if(!audio.musicGain){audio.musicGain=audio.ctx.createGain();audio.musicGain.gain.value=audio.on?1.352:0;audio.musicGain.connect(audio.master)}if(!audio.sfxGain){audio.sfxGain=audio.ctx.createGain();audio.sfxGain.gain.value=1.69;audio.sfxGain.connect(audio.ctx.destination)}if(audio.ctx.state!=='running'){audio.ctx.resume().then(()=>{audio.next=0}).catch(()=>{})}if(!audio.timer)audio.timer=setInterval(musicTick,110)};
@@ -261,11 +261,13 @@ function shadowCuddleGrowl(){
  if(!audio.ctx||!audio.sfxOn)return;
  const ac=audio.ctx;
  // Avoid overlapping loud growls when several enemies are defeated together.
- if(ac.currentTime-(fluff.lastGrowl||-10)<.72)return;
- fluff.lastGrowl=ac.currentTime;
+ if(ac.currentTime-(fluff.lastGrowl??-10)<.36)return;
+ fluff.lastGrowl=ac.currentTime;fluff.growlTimer=55;
+ // Briefly duck music so the cuddling growl is clearly audible.
+ if(audio.musicGain&&audio.on){const mg=audio.musicGain.gain,now=ac.currentTime;mg.cancelScheduledValues(now);mg.setValueAtTime(mg.value,now);mg.linearRampToValueAtTime(.42,now+.03);mg.setValueAtTime(.42,now+.56);mg.linearRampToValueAtTime(1.352,now+.82)}
  const bus=ac.createGain(),limiter=ac.createDynamicsCompressor();
  limiter.threshold.value=-17;limiter.ratio.value=12;limiter.attack.value=.001;limiter.release.value=.13;
- bus.gain.value=.78;bus.connect(limiter).connect(audio.sfxGain||ac.destination);
+ bus.gain.value=1.1;bus.connect(limiter).connect(audio.sfxGain||ac.destination);
  const now=ac.currentTime+.012;
   const growlDuration=.67;
   const growlOsc=ac.createOscillator(),growlGain=ac.createGain(),growlLP=ac.createBiquadFilter();
@@ -395,7 +397,7 @@ $('sfxToggle').onclick=()=>{audio.sfxOn=!audio.sfxOn;$('sfxToggle').textContent=
 function rect(x,y,w,h){solid.push({x,y,w,h})}
 function money(x,y){coins.push({x,y,taken:false,phase:Math.random()*6.28})}
 function foe(x,y,min,max,type=0){enemies.push({x,y,min,max,type,w:type===1?44:type===2?38:type===3?36:type===4?43:40,h:type===1?52:type===2?35:type===3?40:type===4?28:46,dir:1,alive:true,phase:Math.random()*7,homeX:x,homeY:y,charge:0,cooldown:0,vx:0,vy:0})}
-function restart(nextLevel=1,keepProgress=false){level=nextLevel;const savedLives=lives,savedPower=player&&player.powered;solid.length=0;coins.length=0;enemies.length=0;decor.length=0;particles.length=0;shots.length=0;powerups.length=0;rotors.length=0;movingPlatforms.length=0;shotCooldown=0;wasFire=false;wasFluff=false;fluff.active=0;fluff.cooldown=0;fluff.phase=0;freezeFrames=0;deathPending=false;powerHit=false;if(audio.master)audio.master.gain.value=1;score=0;lives=keepProgress?savedLives:3;checkpoint=100;camera=0;t=0;inv=0;wasJump=false;
+function restart(nextLevel=1,keepProgress=false){level=nextLevel;const savedLives=lives,savedPower=player&&player.powered;solid.length=0;coins.length=0;enemies.length=0;decor.length=0;particles.length=0;shots.length=0;powerups.length=0;rotors.length=0;movingPlatforms.length=0;shotCooldown=0;wasFire=false;wasFluff=false;fluff.active=0;fluff.cooldown=0;fluff.phase=0;fluff.growlTimer=0;fluff.lastGrowl=-10;freezeFrames=0;deathPending=false;powerHit=false;if(audio.master)audio.master.gain.value=1;score=0;lives=keepProgress?savedLives:3;checkpoint=100;camera=0;t=0;inv=0;wasJump=false;
 let seed=12345;function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
 for(let x=0;x<worldW;x+=40){if(x<900||(x>1000&&x<1750)||(x>1850&&x<2550)||(x>2650&&x<3400)||x>3500)rect(x,ground,40,100)}
 [[310,385,135],[570,318,150],[795,363,125],[1090,403,175],[1360,345,145],[1620,295,150],[1920,388,140],[2170,324,145],[2460,360,130],[2730,390,160],[3000,326,160],[3320,359,160],[3600,395,180],[3900,350,150]].forEach(a=>rect(a[0],a[1],a[2],20));
@@ -627,7 +629,7 @@ function finishHit(){
  deathPending=false;powerHit=false;
 }
 function step(dt){if(scene==='interlude'){transitionFrames-=dt;if(transitionFrames<=0){const next=level+1;restart(next,true);scene='play';toast=next===2?'LEVEL 1-2 · UNTERGRUND':'LEVEL 1-3 · UNTERWASSER';toastTime=180}return}if(scene!=='play')return;if(freezeFrames>0){freezeFrames-=dt;if(freezeFrames<=0)finishHit();return;}t+=dt;inv=Math.max(0,inv-dt);toastTime=Math.max(0,toastTime-dt);
-fluff.cooldown=Math.max(0,fluff.cooldown-dt);
+fluff.cooldown=Math.max(0,fluff.cooldown-dt);fluff.growlTimer=Math.max(0,fluff.growlTimer-dt);
 const summon=keys.fluff||pad.fluff;
 if(summon&&!wasFluff&&fluff.cooldown===0){fluff.active=FLUFF_DURATION;fluff.cooldown=FLUFF_COOLDOWN;fluff.x=player.x-35;fluff.y=player.y+player.h-24;fluff.face=player.face;toast="SHADOWS FLUFF POWER! ♥ (Idee: Atlazio)";toastTime=135;unlockMobileAudio();sfx("bark")}
 wasFluff=summon;
@@ -884,6 +886,7 @@ function drawFluff(){
  pix(9,-26,8,13,"#d0d5d4");
  g.restore();
  if(Math.floor(fluff.phase)%7<4){pix(x+24,y-40,6,6,"#ff77a5");pix(x+30,y-40,6,6,"#ff77a5");pix(x+27,y-34,7,7,"#ff77a5")}
+ if(fluff.growlTimer>0){g.save();g.font="bold 21px system-ui";g.textAlign="center";g.lineWidth=4;g.strokeStyle="#20232c";g.strokeText("GRRRRR!",x+20,y-66);g.fillStyle="#ffcf72";g.fillText("GRRRRR!",x+20,y-66);g.restore()}
 }
 function draw(){if(level===3)underwaterBackdrop();else if(level===2)undergroundBackdrop();else background();
  // Track high climbs without changing the screen-space backdrop and HUD.
