@@ -267,7 +267,36 @@ function barkSound(){
   limiter.threshold.value=-17;limiter.knee.value=6;limiter.ratio.value=12;
   limiter.attack.value=.001;limiter.release.value=.13;
   bus.gain.value=.78;bus.connect(limiter).connect(output);
-  const base=ac.currentTime+.035;
+  const now=ac.currentTime+.035;
+  // Deep, raspy "GRRRRRR" first, then two distinct "WAU! WAU!" barks.
+  const growlDuration=.67;
+  const growlOsc=ac.createOscillator(),growlGain=ac.createGain(),growlLP=ac.createBiquadFilter();
+  growlOsc.type='sawtooth';
+  growlOsc.frequency.setValueAtTime(91,now);
+  growlOsc.frequency.linearRampToValueAtTime(78,now+growlDuration);
+  growlLP.type='lowpass';growlLP.frequency.value=680;
+  growlGain.gain.setValueAtTime(.0001,now);
+  growlGain.gain.linearRampToValueAtTime(.42,now+.055);
+  for(let i=1;i<=16;i++)growlGain.gain.setValueAtTime(.32+.09*Math.sin(i*2.7),now+.055+i*.032);
+  growlGain.gain.exponentialRampToValueAtTime(.0001,now+growlDuration);
+  growlOsc.connect(growlLP).connect(growlGain).connect(bus);
+  growlOsc.start(now);growlOsc.stop(now+growlDuration+.01);
+  const growlSamples=Math.floor(ac.sampleRate*growlDuration);
+  const growlBuffer=ac.createBuffer(1,growlSamples,ac.sampleRate),growlData=growlBuffer.getChannelData(0);
+  let rough=0;
+  for(let i=0;i<growlSamples;i++){
+   const tt=i/ac.sampleRate;
+   rough=.82*rough+.18*(Math.random()*2-1);
+   const env=Math.min(1,tt/.06)*Math.min(1,(growlDuration-tt)/.11);
+   const wobble=.55+.45*Math.sin(tt*2*Math.PI*24);
+   growlData[i]=rough*env*wobble;
+  }
+  const growlNoise=ac.createBufferSource(),growlBP=ac.createBiquadFilter(),growlNoiseGain=ac.createGain();
+  growlNoise.buffer=growlBuffer;growlBP.type='bandpass';growlBP.frequency.value=370;growlBP.Q.value=.7;
+  growlNoiseGain.gain.value=.5;
+  growlNoise.connect(growlBP).connect(growlNoiseGain).connect(bus);
+  growlNoise.start(now);growlNoise.stop(now+growlDuration+.01);
+  const base=now+.78;
   for(const [offset,strength,basePitch] of [[0,1,147],[.38,1.08,131]]){
    const start=base+offset,length=.315;
    // Pitch jumps into the 'WA' attack, falls into the 'OU' vowel.
